@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: team-b-app
+  namespace: team-b-demo
+  labels:
+    app: team-b-app
+    team: team-b
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: team-b-app
+  template:
+    metadata:
+      labels:
+        app: team-b-app
+        team: team-b
+    spec: 
+      nodeSelector:
+        team: team-b
+      containers:
+        - name: app
+          image: hashicorp/http-echo:latest
+          args:
+          - "-text=Hello from team-b"
+          - "-listen=:8080"
+          ports:
+          - name: http
+            containerPort: 8080
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "16Mi"
+            limits:
+              cpu: "100m"
+              memory: "64Mi"
+          
+            
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: team-b-app
+  namespace: team-b-demo
+  labels:
+    app: team-b-app
+    team: team-b
+spec:
+  selector:
+    app: team-b-app
+  ports:
+  - name: http
+    port: 80
+    targetPort: 8080
