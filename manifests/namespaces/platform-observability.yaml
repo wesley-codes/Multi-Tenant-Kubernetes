@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform-observability
+  labels:
+    team: system
+    purpose: platform
+  

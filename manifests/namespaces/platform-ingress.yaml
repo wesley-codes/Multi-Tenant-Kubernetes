@@ -1,0 +1,7 @@
+apiVersion: 
+kind: Namespace
+metadata:
+  name: platform-ingress
+  labels:
+    team: system
+    purpose: platform

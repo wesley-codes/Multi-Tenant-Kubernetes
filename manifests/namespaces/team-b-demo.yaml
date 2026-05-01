@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace 
+metadata:
+  name: team-b-demo
+  labels: 
+    team: team-b
+    purpose: application
