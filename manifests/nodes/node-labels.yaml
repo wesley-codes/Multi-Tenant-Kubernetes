@@ -1,0 +1,33 @@
+# Node labels define the three scheduling domains for the platform.
+#
+# The Node objects themselves are created by Minikube; applying this file
+# patches the `team` label onto each existing node. App pods use
+# `nodeSelector: team=<team>` — these labels are what those selectors target.
+#
+# Apply BEFORE the team apps, otherwise their pods stay Pending with no
+# matching node.
+#
+#   kubectl apply -f manifests/nodes/node-labels.yaml
+#
+# Node names are deterministic in Minikube: the first node is the profile
+# name, additional nodes are <profile>-m02, <profile>-m03, ...
+apiVersion: v1
+kind: Node
+metadata:
+  name: multitenant
+  labels:
+    team: system
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: multitenant-m02
+  labels:
+    team: team-a
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: multitenant-m03
+  labels:
+    team: team-b
