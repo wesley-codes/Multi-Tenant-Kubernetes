@@ -8,6 +8,16 @@ spec:
   validationFailureAction:  Enforce
   rules:
   - name: check-team-label
+    exclude:
+      any:
+        - resources:
+            kinds:
+            - Namespace
+            names:
+            - "kube-*"
+            - "default"
+            - "local-path-storage" 
+            
     match:
       any:
       - resources:
@@ -19,3 +29,25 @@ spec:
         metadata:
           labels:
             team: "?*"
+  - name: check-namespace-naming
+    match:
+      any:
+      - resources:
+          kinds:
+            - Namespace
+    preconditions:
+      all:
+      - key: "{{ request.object.metadata.labels.team || ''}}"
+        operator: NotEquals
+        value: ""
+      - key: "{{ request.object.metadata.labels.team }}"
+        operator: NotEquals
+        value: system
+    validate:
+      message: "Namespace name must start with its team label (e.g. team-a-* for team=team-a)"
+      deny:
+        conditions:
+          all:
+            - key: "{{ starts_with(request.object.metadata.name, request.object.metadata.labels.team)}}"
+              operator: Equals
+              value: false 
