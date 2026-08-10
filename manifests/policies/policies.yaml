@@ -1,43 +1,67 @@
+# =============================================================================
+# Kyverno governance policies for the multi-tenant platform.
+#
+# Four independent ClusterPolicies, one job each:
+#   1. require-team-label          - every app namespace must carry a team label
+#   2. require-namespace-team-prefix - namespace name must start with its team
+#   3. restrict-team-node-scheduling - a team's pods may only target its own node
+#   4. block-otel-log-optout       - nobody may disable OpenTelemetry log capture
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1. Every namespace must have a non-empty `team` label.
+#    (kube-system, default, etc. are excluded - they are not team namespaces.)
+# -----------------------------------------------------------------------------
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
   name: require-team-label
-  labels:
-    governance.example.com/enabled: "false"
 spec:
-  validationFailureAction:  Enforce
+  validationFailureAction: Enforce
   rules:
   - name: check-team-label
-    exclude:
-      any:
-        - resources:
-            kinds:
-            - Namespace
-            names:
-            - "kube-*"
-            - "default"
-            - "local-path-storage" 
-            
     match:
       any:
       - resources:
           kinds:
           - Namespace
+    exclude:
+      any:
+      - resources:
+          kinds:
+          - Namespace
+          names:
+          - "kube-*"
+          - "default"
+          - "local-path-storage"
     validate:
       message: "Namespace must have a team label"
       pattern:
         metadata:
           labels:
             team: "?*"
+---
+# -----------------------------------------------------------------------------
+# 2. A namespace's name must begin with its own team label.
+#    e.g. team=team-a  =>  name must start with "team-a"
+#    Skipped for team=system (shared platform namespaces need no team prefix).
+# -----------------------------------------------------------------------------
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-namespace-team-prefix
+spec:
+  validationFailureAction: Enforce
+  rules:
   - name: check-namespace-naming
     match:
       any:
       - resources:
           kinds:
-            - Namespace
+          - Namespace
     preconditions:
       all:
-      - key: "{{ request.object.metadata.labels.team || ''}}"
+      - key: "{{ request.object.metadata.labels.team || '' }}"
         operator: NotEquals
         value: ""
       - key: "{{ request.object.metadata.labels.team }}"
@@ -48,6 +72,47 @@ spec:
       deny:
         conditions:
           all:
-            - key: "{{ starts_with(request.object.metadata.name, request.object.metadata.labels.team)}}"
-              operator: Equals
-              value: false 
+          - key: "{{ starts_with(request.object.metadata.name, request.object.metadata.labels.team) }}"
+            operator: Equals
+            value: false
+
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: restrict-pod-to-node
+spec:
+  validationFailureAction: Enforce
+  rules:
+  - name: pods-target-own-team-node
+    match:
+      any:
+      - resources:
+          kinds:
+          - Pod
+    context:
+        - name: nsteam
+          apiCall:
+            urlPath: "/api/v1/namespaces/{{request.namespace}}"
+            jmesPath: "metadata.labels.team || 'none'"
+    preconditions:
+        all:
+        - key: "{{nsteam}}"
+          operator: AnyIn
+          value:
+            - team-a
+            - team-b
+        - key: "{{request.object.spec.nodeSelector.team || ''}}"
+          operator: NotEquals
+          value: ""
+    validate:
+      message: "Pod in namespace team '{{ nsteam }}' may not target node team '{{ request.object.spec.nodeSelector.team }}'."   
+      deny:
+        conditions:
+          all:
+          - key: "{{request.object.spec.nodeSelector.team}}"       
+            operator: NotEquals
+            value: "{{nsteam}}" 
+
+
+

@@ -1,0 +1,16 @@
+# A team-a pod trying to sneak onto team-b's node.
+# Expected result: REJECTED by the restrict-team-node-scheduling policy.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: intruder
+  namespace: team-a-demo
+spec:
+  nodeSelector:
+    team: team-b          # <- targeting the WRONG team's node
+  containers:
+  - name: app
+    image: hashicorp/http-echo:latest
+    args:
+    - "-text=I should not be here"
+    - "-listen=:8080"
