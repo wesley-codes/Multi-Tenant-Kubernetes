@@ -1,0 +1,11 @@
+# A namespace that satisfies the team-label and naming policies, but tries to
+# secretly opt out of log collection.
+# Expected result: REJECTED by the block-otel-log-optout policy.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-a-optout
+  labels:
+    team: team-a
+  annotations:
+    opentelemetry.io/exclude-logs: "true"

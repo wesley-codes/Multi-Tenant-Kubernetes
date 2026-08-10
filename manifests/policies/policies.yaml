@@ -115,4 +115,26 @@ spec:
             value: "{{nsteam}}" 
 
 
-
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: block-otel-log-optout
+spec:
+  validationFailureAction: Enforce
+  rules:
+  - name: reject-opt-log-collection-when-true
+    match:  
+      any:
+      - resources: 
+          kinds:
+          - Namespace
+          - Pod
+    validate:
+      message: Disabling OpenTelemetry log collection via the opentelemetry.io/exclude-logs annotation is not permitted.
+      deny: 
+        conditions:
+          all: 
+          - key: "{{ request.object.metadata.annotations.\"opentelemetry.io/exclude-logs\" || 'false' }}"
+            operator: Equals
+            value: "true"
