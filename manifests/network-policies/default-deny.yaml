@@ -1,0 +1,22 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-deny
+  namespace: team-a-demo
+spec:
+  endpointSelector: {}
+  ingress: 
+    - fromEntities:
+      - ingress
+
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-deny
+  namespace: team-b-demo
+spec:
+  endpointSelector: {}
+  ingress: 
+    - fromEntities:
+      - ingress
