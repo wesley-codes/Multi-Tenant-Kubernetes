@@ -23,7 +23,7 @@ minikube start \
   --driver=docker \
   --kubernetes-version=v1.32.0 \
   --cpus=2 \
-  --memory=2048 \
+  --memory=3072 \
   --host-dns-resolver=false
 
 kubectl config use-context "${PROFILE}"

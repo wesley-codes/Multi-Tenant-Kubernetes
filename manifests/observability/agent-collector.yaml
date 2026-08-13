@@ -1,0 +1,166 @@
+# =============================================================================
+# OTel AGENT collector - a DaemonSet (one pod per node).
+# Reads container log FILES off each node's disk (filelog), pulls node/pod
+# METRICS from the kubelet (kubeletstats), stamps team/namespace metadata
+# (k8sattributes), and ships everything to the gateway over OTLP.
+# =============================================================================
+
+# --- 1. Identity + permissions ---------------------------------------------
+#     k8sattributes must read namespaces/pods (to find the team label);
+#     kubeletstats must read node stats. A ServiceAccount + ClusterRole grants that.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: otel-agent
+  namespace: platform-observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: otel-agent
+rules:
+- apiGroups: [""]
+  resources: ["namespaces", "pods", "nodes", "nodes/stats", "nodes/proxy"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["apps"]
+  resources: ["replicasets", "deployments"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: otel-agent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: otel-agent
+subjects:
+- kind: ServiceAccount
+  name: otel-agent
+  namespace: platform-observability
+---
+# --- 2. The agent's collector config (the brain you wired) ------------------
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-agent-config
+  namespace: platform-observability
+data:
+  collector.yaml: |
+    receivers:
+      filelog:
+        include: [ /var/log/pods/*/*/*.log ]
+        # Do NOT read the collectors' own logs, or the debug exporter's output
+        # feeds back into the pipeline and amplifies endlessly, burying real data.
+        exclude: [ /var/log/pods/platform-observability_otel-*/*/*.log ]
+        include_file_path: true
+        start_at: end
+        operators:
+          - type: container          # parses the k8s log-file path into metadata
+      kubeletstats:
+        collection_interval: 30s
+        auth_type: serviceAccount
+        endpoint: https://${env:K8S_NODE_IP}:10250
+        insecure_skip_verify: true
+    processors:
+      batch: {}
+      k8sattributes:
+        auth_type: serviceAccount
+        extract:
+          metadata: [k8s.namespace.name, k8s.pod.name, k8s.node.name]
+          labels:
+            - tag_name: team          # stamp a 'team' attribute...
+              key: team               # ...from the namespace's 'team' label
+              from: namespace
+        pod_association:
+          - sources:
+              - from: resource_attribute
+                name: k8s.pod.uid
+    exporters:
+      otlp:
+        endpoint: otel-gateway.platform-observability.svc.cluster.local:4317
+        tls:
+          insecure: true
+    service:
+      pipelines:
+        logs:
+          receivers: [filelog]
+          processors: [k8sattributes, batch]
+          exporters: [otlp]
+        metrics:
+          receivers: [kubeletstats]
+          processors: [k8sattributes, batch]
+          exporters: [otlp]
+---
+# --- 3. The DaemonSet: one agent pod on every node -------------------------
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: otel-agent
+  namespace: platform-observability
+  labels:
+    app: otel-agent
+    team: system
+spec:
+  selector:
+    matchLabels:
+      app: otel-agent
+  template:
+    metadata:
+      labels:
+        app: otel-agent
+        team: system
+    spec:
+      serviceAccountName: otel-agent
+      # Run only on the worker nodes (team-a, team-b), NOT the control-plane.
+      # On this small laptop cluster the control-plane node already runs the API
+      # server, etcd, and Kyverno; adding an agent there starves it. The team
+      # workloads live on the workers, so their logs/metrics are still captured.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: DoesNotExist
+      securityContext:
+        runAsUser: 0              # root, so it can read /var/log
+      containers:
+      - name: collector
+        image: otel/opentelemetry-collector-contrib:0.109.0
+        args: ["--config=/etc/otel/collector.yaml"]
+        env:
+        - name: K8S_NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: K8S_NODE_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        volumeMounts:
+        - name: config
+          mountPath: /etc/otel
+        - name: varlog
+          mountPath: /var/log
+          readOnly: true
+        - name: varlibdockercontainers
+          mountPath: /var/lib/docker/containers
+          readOnly: true
+        resources:
+          requests:
+            cpu: "20m"
+            memory: "64Mi"
+          limits:
+            cpu: "200m"
+            memory: "192Mi"
+      volumes:
+      - name: config
+        configMap:
+          name: otel-agent-config
+      - name: varlog
+        hostPath:
+          path: /var/log
+      - name: varlibdockercontainers
+        hostPath:
+          path: /var/lib/docker/containers
